@@ -4,68 +4,62 @@ namespace BluePayment\Helper;
 
 require_once DIR_SYSTEM . '/library/bluemedia-sdk-php/index.php';
 
-use BlueMedia\OnlinePayments\Model\Gateway as GatewwayModel;
+use BlueMedia\OnlinePayments\Model\Gateway as GatewayModel;
 use Registry;
 use BlueMedia\OnlinePayments\Gateway as BlueMediaGateway;
 
 final class Gateway
 {
     private $registry;
-    private $currency;
-
-    private $gatewayList = null;
+    private $visaEnabled = [];
 
     public function __construct(Registry $registry)
     {
         $this->registry = $registry;
-        $this->currency = $registry->get('currency');
 
         $this->registry->get('load')->library('bluepayment/Provider/ConfigProvider');
-        $this->registry->get('load')->library('bluepayment/Helper/Logger');
     }
 
     public function isVisaEnabled(string $currency): bool
     {
-        $list = $this->getGatewayList($currency);
-
-        if (! is_array($list)) {
-            return false;
+        if (isset($this->visaEnabled[$currency])) {
+            return $this->visaEnabled[$currency];
         }
 
-        foreach ($list as $payway) {
-            if ($payway->isGateway(GatewwayModel::GATEWAY_ID_VISA_MOBILE)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * @return GatewwayModel[]
-     */
-    private function getGatewayList(string $currency): array
-    {
-        if ($this->gatewayList === null) {
-            $credentials = $this->registry
-                ->get('ServiceCredentialsProvider')
-                ->getCurrencyServiceCredentials();
-
+        try {
+            $credentials = $this->registry->get('ServiceCredentialsProvider')->getCurrencyServiceCredentials($currency);
             $blueMediaGateway = new BlueMediaGateway(
                 $credentials->getServiceId(),
                 $credentials->getSharedKey(),
                 $this->registry->get('ConfigProvider')->getGatewayMode()
             );
-
-            try {
-                $this->gatewayList = $blueMediaGateway->doGatewayList($currency)->getGateways();
-            } catch (\Exception $e) {
-                echo 'x';
-                var_dump($e->getMessage());
-                die;
+            $id = GatewayModel::GATEWAY_ID_VISA_MOBILE;
+            $gateways = $blueMediaGateway->doGatewayList($currency, $id)->getGateways();
+            $this->visaEnabled[$currency] = isset($gateways[$id])
+                && $this->isAvailable($gateways[$id], $currency);
+        } catch (\Throwable $e) {
+            $this->visaEnabled[$currency] = false;
+            $log = $this->registry->get('log');
+            if ($log) {
+                $log->write('Autopay gateway list unavailable for ' . $currency . ' (' . get_class($e) . ')');
             }
         }
 
-        return $this->gatewayList;
+        return $this->visaEnabled[$currency];
+    }
+
+    private function isAvailable(GatewayModel $gateway, $currency): bool
+    {
+        if ($gateway->getState() !== 'OK') {
+            return false;
+        }
+
+        foreach ($gateway->getCurrencies() as $item) {
+            if ($item->getCurrency() === $currency) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

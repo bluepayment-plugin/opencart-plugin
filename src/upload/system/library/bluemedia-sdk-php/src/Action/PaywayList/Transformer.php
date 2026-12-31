@@ -19,7 +19,7 @@ class Transformer
      *
      * @return array
      */
-    public static function modelToArray(GatewayList $model)
+    public static function modelToArray(GatewayList $model): array
     {
         $result              = [];
         $result['serviceID'] = $model->getServiceId();
@@ -48,13 +48,14 @@ class Transformer
     }
 
     /**
-     * Transforms XML to model.
+     * Transforms the gateway list response to a model.
      *
      * @param object $json
+     * @param int|null $gatewayId
      *
      * @return GatewayList
      */
-    public static function toModel(object $json)
+    public static function toModel(object $json, $gatewayId = null): GatewayList
     {
         $model = new GatewayList();
 
@@ -67,7 +68,14 @@ class Transformer
         }
 
         if (isset($json->gatewayList)) {
-            foreach ($json->gatewayList as $key => $gateway) {
+            foreach ($json->gatewayList as $gateway) {
+                if ($gatewayId !== null && !in_array($gateway->gatewayID ?? null, [$gatewayId, (string)$gatewayId], true)) {
+                    continue;
+                }
+                if (!isset($gateway->gatewayID, $gateway->gatewayName, $gateway->state) || !is_array($gateway->currencyList ?? null)) {
+                    continue;
+                }
+
                 $gatewayModel = new GatewayModel();
                 $gatewayModel->setGatewayId((string)$gateway->gatewayID)
                     ->setGatewayName((string)$gateway->gatewayName)
@@ -104,6 +112,9 @@ class Transformer
                 }
 
                 foreach ($gateway->currencyList as $currency) {
+                    if (!is_string($currency->currency ?? null) || !preg_match('/^[A-Z]{3}$/D', $currency->currency)) {
+                        continue;
+                    }
                     $currencyModel = new Currency();
                     $currencyModel->setCurrency($currency->currency);
 

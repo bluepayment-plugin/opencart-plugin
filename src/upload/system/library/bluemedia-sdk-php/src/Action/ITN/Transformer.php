@@ -18,7 +18,7 @@ class Transformer
      *
      * @return bool
      */
-    private static function isArrayClearanceTransaction(SimpleXMLElement $transaction)
+    private static function isArrayClearanceTransaction(SimpleXMLElement $transaction): bool
     {
         return (
             isset($transaction->transferDate)
@@ -40,7 +40,7 @@ class Transformer
      *
      * @return bool
      */
-    private static function isObjectClearanceTransaction(ItnIn $itnModel)
+    private static function isObjectClearanceTransaction(ItnIn $itnModel): bool
     {
         return (
             $itnModel->getTransferDate() !== null
@@ -62,7 +62,7 @@ class Transformer
      *
      * @return array
      */
-    public static function modelToArray(ItnIn $model)
+    public static function modelToArray(ItnIn $model): array
     {
         $model->validate();
         $isClearanceTransaction = self::isObjectClearanceTransaction($model);
@@ -226,7 +226,7 @@ class Transformer
      * @return ItnIn
      * @throws \Exception
      */
-    public static function toModel(SimpleXMLElement $xml)
+    public static function toModel(SimpleXMLElement $xml): ItnIn
     {
         $transaction            = $xml->transactions->transaction;
         $customerData           = $transaction->customerData;
@@ -376,7 +376,10 @@ class Transformer
             }
         }
         if (isset($transaction->verificationStatusReasons->verificationStatusReason)) {
-            $reasons = (array) $transaction->verificationStatusReasons->verificationStatusReason;
+            $reasons = [];
+            foreach ($transaction->verificationStatusReasons->verificationStatusReason as $reason) {
+                $reasons[] = (string)$reason;
+            }
             $diff = array_diff($reasons, ItnIn::VERIFICATION_STATUSES);
 
             if (!empty($diff)) {

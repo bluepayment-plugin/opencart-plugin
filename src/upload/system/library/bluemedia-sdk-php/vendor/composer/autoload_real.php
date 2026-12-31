@@ -24,14 +24,14 @@ class ComposerAutoloaderInit4b41f7a1e7d7d8b17346949bd6a22f1c
 
         require __DIR__ . '/platform_check.php';
 
-        spl_autoload_register(array('ComposerAutoloaderInit4b41f7a1e7d7d8b17346949bd6a22f1c', 'loadClassLoader'), true, true);
+        spl_autoload_register(array('ComposerAutoloaderInit4b41f7a1e7d7d8b17346949bd6a22f1c', 'loadClassLoader'), true, false);
         self::$loader = $loader = new \Composer\Autoload\ClassLoader(\dirname(__DIR__));
         spl_autoload_unregister(array('ComposerAutoloaderInit4b41f7a1e7d7d8b17346949bd6a22f1c', 'loadClassLoader'));
 
         require __DIR__ . '/autoload_static.php';
         call_user_func(\Composer\Autoload\ComposerStaticInit4b41f7a1e7d7d8b17346949bd6a22f1c::getInitializer($loader));
 
-        $loader->register(true);
+        $loader->register(false);
 
         $filesToLoad = \Composer\Autoload\ComposerStaticInit4b41f7a1e7d7d8b17346949bd6a22f1c::$files;
         $requireFile = \Closure::bind(static function ($fileIdentifier, $file) {

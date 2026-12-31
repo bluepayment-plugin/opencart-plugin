@@ -61,10 +61,7 @@ class ControllerExtensionPaymentBluepayment extends Controller
                 $this->session->data['message_success'] = $this->language->get('text_success');
                 $this->Logger->log(
                     LogLevel::INFO,
-                    '[BM Bluepayment] Module settings updated with data',
-                    [
-                        'POST' => json_encode($this->request->post)
-                    ]
+                    '[BM Bluepayment] Module settings updated'
                 );
 
                 $this->response->redirect(

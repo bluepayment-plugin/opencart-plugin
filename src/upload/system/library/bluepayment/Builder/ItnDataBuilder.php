@@ -2,42 +2,84 @@
 
 namespace BluePayment\Builder;
 
-use bluepayment\ValueObject\ServiceCredentials;
-use BlueMedia\OnlinePayments\Model\ItnIn;
+use InvalidArgumentException;
 use SimpleXMLElement;
 
 final class ItnDataBuilder
 {
-
-    /**
-     * @var string[]
-     */
-    private $checkHashArray = [];
-
-    public function build(SimpleXMLElement $response): array
+    public function parse($encoded): SimpleXMLElement
     {
-        $this->checkInList($response);
+        $raw = is_string($encoded) ? base64_decode($encoded, true) : false;
+        if (!$raw || strpos($raw, "\0") !== false || stripos($raw, '<!DOCTYPE') !== false) {
+            throw new InvalidArgumentException('Invalid ITN payload.');
+        }
 
-        return $this->checkHashArray;
+        $xml = simplexml_load_string($raw, SimpleXMLElement::class,
+            LIBXML_NONET | LIBXML_NOCDATA | LIBXML_NOERROR | LIBXML_NOWARNING);
+        if ($xml === false || $xml->getName() !== 'transactionList' || $xml->getDocNamespaces(true)) {
+            throw new InvalidArgumentException('Invalid ITN XML.');
+        }
+
+        return $xml;
     }
 
-    /**
-     * @param  array|object  $list
-     *
-     * @return void
-     */
-    private function checkInList($list)
+    public function build(SimpleXMLElement $xml): array
     {
-        foreach ((array)$list as $key => $row) {
-            if (strtolower($key) === 'hash') {
-                continue;
-            }
+        if (!isset($xml->transactions->transaction) || count($xml->transactions->children()) !== 1) {
+            throw new InvalidArgumentException('Expected one ITN transaction.');
+        }
 
-            if (is_object($row)) {
-                $this->checkInList($row);
-            } else {
-                $this->checkHashArray[] = $row;
+        $transaction = $xml->transactions->transaction;
+        $names = [];
+        foreach ($transaction->children() as $child) {
+            $names[] = $child->getName();
+        }
+
+        if (array_slice($names, 0, 4) !== ['orderID', 'remoteID', 'amount', 'currency']
+            || !preg_match('/^[1-9][0-9]*$/D', (string)$xml->serviceID)
+            || !preg_match('/^[1-9][0-9]*-[0-9]+$/D', (string)$transaction->orderID)
+            || !preg_match('/^[A-Za-z0-9_-]{1,64}$/D', (string)$transaction->remoteID)
+            || !preg_match('/^[A-Z]{3}$/D', (string)$transaction->currency)
+            || !preg_match('/^[0-9]+\.[0-9]{2}$/D', (string)$transaction->amount)
+            || !preg_match('/^[0-9]{14}$/D', (string)$transaction->paymentDate)
+            || !in_array((string)$transaction->paymentStatus, ['PENDING', 'SUCCESS', 'FAILURE'], true)
+            || !preg_match('/^[a-f0-9]{64}$/D', (string)$xml->hash)) {
+            throw new InvalidArgumentException('Invalid ITN fields.');
+        }
+
+        $values = [];
+        $this->collect($xml, $values);
+        return $values;
+    }
+
+    private function collect(SimpleXMLElement $node, array &$values): void
+    {
+        $value = (string)$node;
+        if (count($node->attributes()) || strpos($value, '|') !== false) {
+            throw new InvalidArgumentException('Invalid ITN value.');
+        }
+
+        if (!count($node)) {
+            if ($value !== '' && $node->getName() !== 'hash') {
+                $values[] = $value;
             }
+            return;
+        }
+
+        if (trim($value) !== '' || $node->getName() === 'hash') {
+            throw new InvalidArgumentException('Invalid ITN container.');
+        }
+
+        $seen = [];
+        foreach ($node->children() as $name => $child) {
+            if (isset($seen[$name]) && $node->getName() !== 'verificationStatusReasons') {
+                throw new InvalidArgumentException('Duplicate ITN field.');
+            }
+            if ($name === 'transactionList' || ($name === 'hash' && $node->getName() !== 'transactionList')) {
+                throw new InvalidArgumentException('Unexpected ITN structure.');
+            }
+            $seen[$name] = true;
+            $this->collect($child, $values);
         }
     }
 }

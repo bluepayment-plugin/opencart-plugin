@@ -369,23 +369,24 @@ class Gateway
      *
      * @param ItnIn $transaction
      * @param bool  $transactionConfirmed
+     * @param array|null $signedFields Validated values from the same ITN XML
      *
      * @return string
      * @api
      *
      */
-    public function doItnInResponse(ItnIn $transaction, $transactionConfirmed = true)
+    public function doItnInResponse(ItnIn $transaction, $transactionConfirmed = true, $signedFields = null): string
     {
         $transaction->validate();
-        $transactionHash    = self::generateHash(ITN\Transformer::modelToArray($transaction));
-        $confirmationStatus = self::STATUS_NOT_CONFIRMED;
+        // The SDK preserves "0" inside a list but skips it as a top-level value.
+        $transactionHash = self::generateHash(
+            $signedFields === null ? ITN\Transformer::modelToArray($transaction) : [$signedFields]
+        );
+        if (!hash_equals($transactionHash, $transaction->getHash())) {
+            throw new \InvalidArgumentException('Invalid ITN signature.');
+        }
 
-        if ($transactionHash === $transaction->getHash()) {
-            $confirmationStatus = self::STATUS_CONFIRMED;
-        }
-        if (!$transactionConfirmed) {
-            $confirmationStatus = self::STATUS_NOT_CONFIRMED;
-        }
+        $confirmationStatus = $transactionConfirmed ? self::STATUS_CONFIRMED : self::STATUS_NOT_CONFIRMED;
 
         $confirmationList = [
             'serviceID'    => self::$serviceId,
@@ -590,10 +591,11 @@ class Gateway
      * Returns payway list.
      *
      * @param  string  $currency
+     * @param  int|null  $gatewayId  Only load this payment method when specified.
      * @return GatewayList
      * @api
      */
-    final public function doGatewayList(string $currency): GatewayList
+    final public function doGatewayList(string $currency, $gatewayId = null): GatewayList
     {
         $fields = [
             'ServiceID' => self::$serviceId,
@@ -607,15 +609,22 @@ class Gateway
             [
                 self::HEADER => self::HEADER_VALUE,
             ],
-            $fields
+            $fields,
+            ['connect_timeout' => 2, 'timeout' => 3]
         );
 
+        if ($responseObject->getStatusCode() !== 200) {
+            throw new RuntimeException('Gateway list unavailable.');
+        }
+
         $this->response = (string)$responseObject->getBody();
-        $this->isErrorResponseJson();
-
         $responseParsed = json_decode($this->response);
+        if (!isset($responseParsed->serviceID, $responseParsed->messageID, $responseParsed->hash, $responseParsed->gatewayList)
+            || !is_array($responseParsed->gatewayList) || ($responseParsed->result ?? '') === 'ERROR') {
+            throw new RuntimeException('Invalid gateway list response.');
+        }
 
-        $model = Transformer::toModel($responseParsed);
+        $model = Transformer::toModel($responseParsed, $gatewayId);
         $model->validate((int)$fields['ServiceID'], (string)$fields['MessageID']);
 
         return $model;
